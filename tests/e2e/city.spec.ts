@@ -4,7 +4,7 @@ import type { MainMenuScene } from '../../src/scenes/MainMenuScene';
 import { CITY, CITY_COMBAT as C, CITY_JOB } from '../../src/consts/City';
 
 async function openCity(page: Page, seedSave = false): Promise<void> {
-	await page.goto('/?noaudio=1');
+	await page.goto('/?rpg=1&noaudio=1');
 	await page.waitForFunction(() => window.game?.scene.isActive('MainMenuScene'), undefined, { timeout: 30000 });
 	if (seedSave) {
 		await page.evaluate(() => {

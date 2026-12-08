@@ -47,8 +47,8 @@ export class GameDriver {
 
 	/** Navigate to the game and wait for the nq driver to be installed. */
 	async boot(): Promise<void> {
-		// noaudio=1: headless browsers have no WebAudio backend.
-		await this.page.goto('/?noaudio=1');
+		// rpg=1 keeps the Phaser game. noaudio=1: headless browsers have no WebAudio backend.
+		await this.page.goto('/?rpg=1&noaudio=1');
 		await this.page.waitForFunction(() => !!(window as any).nq, undefined, WAIT);
 		await this.page.waitForFunction(() => (window as any).nq.ready(), undefined, WAIT);
 	}

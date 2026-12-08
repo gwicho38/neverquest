@@ -10,17 +10,45 @@
       html, body {
         padding: 0;
         margin: 0;
+        height: 100%;
         overflow: hidden;
+        background: #071018;
       }
-      
-
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
       canvas {
         width: auto;
         height: auto;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+      }
+      #city-hud {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        color: #d5e4ee;
+        font: 14px/1.4 ui-monospace, monospace;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        pointer-events: none;
+      }
+      #city-hud[hidden] {
+        display: none;
+      }
+      #city-hint {
+        white-space: pre-line;
+        max-width: 640px;
       }
     </style>
   </head>
   <body>
     <canvas id="neverquest-rpg"></canvas>
+    <div id="city-hud" hidden>
+      <div id="city-mode"></div>
+      <div id="city-hint"></div>
+    </div>
   </body>
 </html>
