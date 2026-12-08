@@ -1,7 +1,15 @@
 import { CITY, CITY_BUILDINGS } from '../../consts/City';
-import { CityPicture, CitySkyline } from '../../consts/CityView';
-import { buildingBoxes, lampPosts, roadStrips } from '../../city/district';
-import { aimOnGround, cameraBehind, FOOT_AHEAD, travelFromHeading, yawForTravel } from '../../city/frame';
+import { CityCamera, CityDash, CityPicture, CitySkyline, CityWindow } from '../../consts/CityView';
+import { buildingBoxes, facadeWindows, lampPosts, laneDashes, roadStrips } from '../../city/district';
+import {
+	aimOnGround,
+	avenueX,
+	cameraBehind,
+	FOOT_AHEAD,
+	lookAhead,
+	travelFromHeading,
+	yawForTravel,
+} from '../../city/frame';
 import { pixelScale } from '../../city/pixelScale';
 import { NeverquestCitySimulation } from '../../plugins/NeverquestCitySimulation';
 
@@ -36,6 +44,38 @@ describe('district layout', () => {
 		const roads = roadStrips();
 		expect(roads.streets).toHaveLength(CITY.roadsX.length + CITY.roadsY.length);
 		expect(roads.streets[0].w).toBe(CITY.roadWidth);
+	});
+
+	it('puts panes on the wall, above the sidewalk, and under the roof', () => {
+		const boxes = buildingBoxes();
+		const panes = facadeWindows();
+		expect(panes.length).toBeGreaterThan(boxes.length);
+		const box = boxes[0];
+		const own = panes.filter(
+			(pane) =>
+				Math.abs(pane.x - box.x) <= box.w / 2 + CityWindow.D &&
+				Math.abs(pane.z - box.z) <= box.d / 2 + CityWindow.D
+		);
+		expect(own.length).toBeGreaterThan(0);
+		for (const pane of own) {
+			expect(pane.y).toBeGreaterThan(0);
+			expect(pane.y).toBeLessThan(box.h);
+			const outsideX = Math.abs(pane.x - box.x) >= box.w / 2;
+			const outsideZ = Math.abs(pane.z - box.z) >= box.d / 2;
+			expect(outsideX || outsideZ).toBe(true);
+		}
+	});
+
+	it('paints lane dashes on a road center and keeps them out of the crossing', () => {
+		const dashes = laneDashes();
+		expect(dashes.length).toBeGreaterThan(0);
+		const crossing = CITY.sidewalkWidth / 2;
+		for (const dash of dashes) {
+			const onX = CITY.roadsX.some((road) => Math.abs(dash.x - road) < CityDash.WIDTH);
+			const onY = CITY.roadsY.some((road) => Math.abs(dash.z - road) < CityDash.WIDTH);
+			expect(onX || onY).toBe(true);
+			if (onX) expect(CITY.roadsY.every((road) => Math.abs(dash.z - road) >= crossing)).toBe(true);
+		}
 	});
 
 	it('stands lamps off the asphalt', () => {
@@ -81,6 +121,36 @@ describe('sim frame', () => {
 		const offsetX = camera.x - sim.position.x;
 		const offsetZ = camera.z - sim.position.y;
 		expect(offsetX * travel.x + offsetZ * travel.z).toBeLessThan(0);
+	});
+
+	it('looks down the street ahead of the body', () => {
+		const gaze = lookAhead(
+			{ x: CITY.spawn.x, y: CITY.spawn.y },
+			FOOT_AHEAD,
+			CityCamera.LOOK_AHEAD,
+			CityCamera.LOOK_UP
+		);
+		expect(gaze.x).toBeCloseTo(CITY.spawn.x);
+		expect(gaze.z).toBeLessThan(CITY.spawn.y);
+		expect(gaze.y).toBe(CityCamera.LOOK_UP);
+	});
+
+	it('sets the spawn lens on the avenue and clear of the walls', () => {
+		expect(avenueX(720, CITY.roadsX, CITY.sidewalkWidth)).toBe(720);
+		const focus = {
+			x: avenueX(CITY.spawn.x, CITY.roadsX, CITY.sidewalkWidth),
+			y: CITY.spawn.y,
+		};
+		expect(focus.x).toBe(CITY.roadsX[0]);
+		const cam = cameraBehind(focus, FOOT_AHEAD, CityCamera.FOOT_BACK, CityCamera.FOOT_UP);
+		expect(cam.z).toBeGreaterThan(focus.y);
+		expect(cam.y).toBeGreaterThan(CitySkyline.BASE);
+		for (const box of buildingBoxes()) {
+			const gapX = Math.abs(cam.x - box.x) - box.w / 2;
+			const gapZ = Math.abs(cam.z - box.z) - box.d / 2;
+			const dist = Math.hypot(Math.max(gapX, 0), Math.max(gapZ, 0));
+			expect(dist > CityCamera.CLEAR || cam.y > box.h).toBe(true);
+		}
 	});
 
 	it('maps a downward camera ray onto sim X and Y', () => {

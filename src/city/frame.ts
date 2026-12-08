@@ -26,6 +26,37 @@ export function yawForTravel(travel: Planar): number {
 	return Math.atan2(-travel.x, -travel.z);
 }
 
+/**
+ * North-south road nearest to `x`, when it is inside `reach`.
+ * Outside that reach the body stays put, so a mid-block walk does not jump avenues.
+ */
+export function avenueX(x: number, roads: readonly number[], reach: number): number {
+	let nearest = x;
+	let best = reach;
+	for (const road of roads) {
+		const gap = Math.abs(x - road);
+		if (gap < best) {
+			best = gap;
+			nearest = road;
+		}
+	}
+	return nearest;
+}
+
+/** Look target sits ahead of the body on the same travel vector. */
+export function lookAhead(
+	focus: SimPoint,
+	travel: Planar,
+	ahead: number,
+	up: number
+): { x: number; y: number; z: number } {
+	return {
+		x: focus.x + travel.x * ahead,
+		y: up,
+		z: focus.y + travel.z * ahead,
+	};
+}
+
 /** Camera sits on the opposite of travel, so forward motion moves away from it. */
 export function cameraBehind(
 	focus: SimPoint,
