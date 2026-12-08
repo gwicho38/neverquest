@@ -96,5 +96,6 @@ declare module 'uniqid';
 
 /** Extend the Window interface with game instance */
 interface Window {
-	game: Phaser.Game;
+	game?: Phaser.Game;
+	cityGame?: { stop: () => void };
 }
