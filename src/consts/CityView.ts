@@ -8,100 +8,162 @@ export const CityPicture = {
 	HEIGHT: 320,
 } as const;
 
-/** Chase distances for a 1920 by 1440 district. On foot the camera stays on world +Z. */
+/**
+ * Chase distances for a 1920 by 1440 district.
+ * On foot the lens eases onto the avenue and stays on world +Z.
+ * CLEAR is the open gap the lens keeps from a wall unless it is above the roof.
+ */
 export const CityCamera = {
-	FOV: 48,
-	FOOT_BACK: 220,
-	FOOT_UP: 110,
-	CAR_BACK: 280,
-	CAR_UP: 120,
-	LOOK_UP: 24,
+	FOV: 46,
+	FOOT_BACK: 130,
+	FOOT_UP: 118,
+	CAR_BACK: 168,
+	CAR_UP: 78,
+	LOOK_UP: 22,
+	LOOK_AHEAD: 150,
+	FOCUS_RATE: 6,
+	CLEAR: 48,
 	NEAR: 1,
 	FAR: 4200,
 } as const;
 
 export const CityFog = {
-	NEAR: 180,
-	FAR: 1100,
+	NEAR: 640,
+	FAR: 2100,
+} as const;
+
+/** Sky dome. Fog does not paint it. The horizon is warmer than the zenith. */
+export const CitySky = {
+	RADIUS: 2400,
+	TOP: '#101820',
+	MID: '#1c3044',
+	HORIZON: '#5a4038',
+	MID_STOP: 0.42,
+	HORIZON_STOP: 0.5,
+} as const;
+
+export const CityMoon = {
+	R: 36,
+	X: 640,
+	Y: 420,
+	Z: 180,
+} as const;
+
+export const CityLedge = {
+	THICK: 2,
+	PROUD: 2,
 } as const;
 
 /** Original night grade. Not the study-copy stylesheet. */
 export const CityColors = {
-	NIGHT: 0x071018,
-	SKY: 0x101820,
+	NIGHT: 0x101820,
+	SKY: 0x1a2836,
 	ASPHALT: 0x121820,
 	LAMP: 0xffb15a,
-	MOON: 0x8ea4b8,
-	AMBIENT: 0x1a2838,
-	RAIN: 0xb7c9d6,
-	WALL: '#d5dde6',
-	MORTAR: '#0c1218',
-	WINDOW: '#e7c48a',
+	MOON: 0x9aafc4,
+	AMBIENT: 0x243448,
+	RAIN: 0xc5d4e0,
+	GLASS: 0x1a3044,
 	CAR: 0x8c3030,
 	HEAD: 0xe6d2b5,
+	COAT: 0x16303c,
 } as const;
 
-export const CityFacade = {
-	SIZE: 64,
-	CELL: 8,
-	PAD: 1,
-	LIT_EVERY: 5,
-	WORLD: 40,
+export const CityWindow = {
+	GAP: 44,
+	FLOOR: 40,
+	SILL: 26,
+	W: 16,
+	H: 22,
+	D: 3,
+	LIT_EVERY: 3,
+} as const;
+
+export const CityNeon = {
+	HEIGHT: 4,
+	LIFT: 8,
+	INSET: 22,
+	DEPTH: 3,
+} as const;
+
+export const CityRoof = {
+	INSET: 16,
+	THICK: 8,
+} as const;
+
+export const CityDash = {
+	WIDTH: 4,
+	LENGTH: 28,
+	GAP: 64,
+	LIFT: 1.2,
+	THICK: 0.4,
 } as const;
 
 export const CityRain = {
-	COUNT: 380,
-	SPREAD: 140,
-	HEIGHT: 80,
-	FALL: 140,
-	SIZE: 2,
+	COUNT: 320,
+	SPREAD: 640,
+	HEIGHT: 240,
+	FALL: 340,
+	LENGTH: 20,
+	DRIFT: 10,
 	OPACITY: 0.7,
 } as const;
 
 export const CityLamp = {
 	CURB: 16,
 	POLE: 1.4,
-	POLE_HEIGHT: 32,
+	POLE_HEIGHT: 58,
 	BULB: 2,
-	REACH: 280,
-	INTENSITY: 420,
-	DECAY: 2,
+	REACH: 220,
+	INTENSITY: 22,
+	DECAY: 1,
 } as const;
 
 export const CityLight = {
-	AMBIENT: 0.85,
+	AMBIENT: 1.15,
 	MOON: 0.5,
-	MOON_X: -120,
-	MOON_Y: 180,
-	MOON_Z: 60,
-	WINDOW: 0.9,
+	MOON_X: -180,
+	MOON_Y: 320,
+	MOON_Z: 80,
+	WALL: 0.28,
+	GROUND: 0.55,
+	WINDOW: 1.6,
+	NEON: 1.8,
 } as const;
 
-/** Mesh sizes in district units. The sim radii in City.ts still own collision. */
+/** Mesh sizes in district units. The sim radii in City.ts still own collision. Feet sit at y = 0. */
 export const CityActor = {
-	FOOT_Y: 9,
-	BODY_W: 8,
-	BODY_H: 16,
-	BODY_D: 5,
-	HEAD: 6,
-	HEAD_Y: 12,
-	NOSE_W: 2,
-	NOSE_H: 2,
-	NOSE_D: 3,
-	NOSE_Z: -4,
-	CAR_Y: 7,
-	CAR_W: 20,
-	CAR_H: 12,
-	CAR_L: 46,
-	CABIN_W: 16,
+	FOOT_Y: 0,
+	LEG_W: 5,
+	LEG_H: 18,
+	LEG_D: 5,
+	LEG_GAP: 4,
+	TORSO_W: 14,
+	TORSO_H: 20,
+	TORSO_D: 8,
+	HEAD: 10,
+	SHADOW: 10,
+	NOSE: 3,
+	CAR_W: 22,
+	CAR_H: 10,
+	CAR_L: 48,
+	CAR_BODY_Y: 10,
+	CABIN_W: 18,
 	CABIN_H: 8,
-	CABIN_L: 18,
-	CABIN_Y: 8,
-	CABIN_Z: -6,
-	ENEMY_W: 10,
-	ENEMY_H: 18,
-	ENEMY_D: 6,
-	ENEMY_Y: 9,
+	CABIN_L: 20,
+	CABIN_Y: 16,
+	CABIN_Z: -4,
+	WHEEL_R: 4,
+	WHEEL_W: 3,
+	WHEEL_IN: 8,
+	WHEEL_SIDES: 8,
+	LAMP_W: 4,
+	LAMP_H: 3,
+	LAMP_D: 2,
+	ENEMY_W: 12,
+	ENEMY_H: 28,
+	ENEMY_D: 7,
+	ENEMY_Y: 14,
 } as const;
 
 export const CityLayer = {
@@ -121,9 +183,9 @@ export const CityMarker = {
 } as const;
 
 export const CitySkyline = {
-	BASE: 96,
+	BASE: 78,
 	STEPS: 4,
-	RISE: 28,
+	RISE: 22,
 } as const;
 
 export const CityAim = {

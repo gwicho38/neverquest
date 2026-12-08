@@ -5,9 +5,11 @@
 
 import {
 	AmbientLight,
+	BackSide,
 	BoxGeometry,
 	BufferGeometry,
 	CanvasTexture,
+	CircleGeometry,
 	Clock,
 	Color,
 	CylinderGeometry,
@@ -16,20 +18,21 @@ import {
 	Fog,
 	Float32BufferAttribute,
 	Group,
+	InstancedMesh,
+	LinearFilter,
 	LineBasicMaterial,
 	LineSegments,
 	Mesh,
+	MeshBasicMaterial,
 	MeshLambertMaterial,
-	NearestFilter,
 	NoToneMapping,
+	Object3D,
 	PerspectiveCamera,
 	PlaneGeometry,
 	PointLight,
-	Points,
-	PointsMaterial,
 	Raycaster,
-	RepeatWrapping,
 	Scene,
+	SphereGeometry,
 	SRGBColorSpace,
 	TorusGeometry,
 	Vector2,
@@ -42,18 +45,33 @@ import {
 	CityCamera,
 	CityColors,
 	CityCopy,
-	CityFacade,
+	CityDash,
 	CityFog,
 	CityHud,
 	CityLamp,
 	CityLayer,
+	CityLedge,
 	CityLight,
+	CityMoon,
+	CitySky,
 	CityMarker,
+	CityNeon,
 	CityPicture,
 	CityRain,
+	CityRoof,
+	CityWindow,
 } from '../consts/CityView';
-import { buildingBoxes, lampPosts, roadStrips } from './district';
-import { aimOnGround, cameraBehind, FOOT_AHEAD, Planar, travelFromHeading, yawForTravel } from './frame';
+import { buildingBoxes, DistrictBox, FacadeWindow, facadeWindows, lampPosts, laneDashes, roadStrips } from './district';
+import {
+	aimOnGround,
+	avenueX,
+	cameraBehind,
+	FOOT_AHEAD,
+	lookAhead,
+	Planar,
+	travelFromHeading,
+	yawForTravel,
+} from './frame';
 import { pixelScale } from './pixelScale';
 import { NeverquestCitySimulation } from '../plugins/NeverquestCitySimulation';
 
@@ -77,8 +95,9 @@ export class CityGame {
 	private readonly marker: Mesh;
 	private readonly aimMark: Mesh;
 	private readonly traceLine: LineSegments;
-	private readonly rainPositions = new Float32Array(CityRain.COUNT * 3);
-	private readonly rain: Points;
+	private readonly rainPositions = new Float32Array(CityRain.COUNT * 6);
+	private readonly rain: LineSegments;
+	private focusX = avenueX(CITY.spawn.x, CITY.roadsX, CITY.sidewalkWidth);
 	private footTravel: Planar = { x: FOOT_AHEAD.x, z: FOOT_AHEAD.z };
 	private pointer = { x: 0, y: 0, over: false, held: false };
 	private notice = '';
@@ -100,9 +119,9 @@ export class CityGame {
 		this.renderer.setPixelRatio(1);
 		this.renderer.outputColorSpace = SRGBColorSpace;
 		this.renderer.toneMapping = NoToneMapping;
-		this.renderer.setClearColor(CityColors.NIGHT);
-		this.scene.background = new Color(CityColors.NIGHT);
-		this.scene.fog = new Fog(CityColors.NIGHT, CityFog.NEAR, CityFog.FAR);
+		this.renderer.setClearColor(CityColors.SKY);
+		this.scene.background = new Color(CityColors.SKY);
+		this.scene.fog = new Fog(CityColors.SKY, CityFog.NEAR, CityFog.FAR);
 		this.buildDistrict();
 		this.buildActors();
 		this.marker = this.ring(S.markerRadius, S.cyan);
@@ -173,6 +192,7 @@ export class CityGame {
 		if (this.pointer.held && aim) this.sim.fireAt(aim);
 		this.updateFacing(x, y, aim);
 		this.syncActors(aim);
+		this.easeFocus(dt);
 		this.syncCamera();
 		this.stepRain(dt);
 		this.paintHud(dt);
@@ -204,7 +224,7 @@ export class CityGame {
 		const city = this.sim;
 		this.place(this.walker, city.pedestrian.x, city.pedestrian.y, this.footTravel, CityActor.FOOT_Y);
 		this.walker.visible = !city.driving;
-		this.place(this.car, city.car.x, city.car.y, travelFromHeading(city.car.heading), CityActor.CAR_Y);
+		this.place(this.car, city.car.x, city.car.y, travelFromHeading(city.car.heading), CityActor.FOOT_Y);
 		const enemy = city.combat.enemy;
 		const focus = enemy.aim ?? city.pedestrian;
 		this.place(this.enemy, enemy.x, enemy.y, this.direction(enemy.x, enemy.y, focus.x, focus.y), CityActor.ENEMY_Y);
@@ -234,14 +254,25 @@ export class CityGame {
 		group.rotation.y = yawForTravel(travel);
 	}
 
-	/** On foot, W is world -Z and the camera stays south of the player. In the car, both follow the heading. */
+	/** Slide the lens toward the avenue. Driving stays on the car. */
+	private easeFocus(dt: number): void {
+		const body = this.sim.position;
+		const target = this.sim.driving ? body.x : avenueX(body.x, CITY.roadsX, CITY.sidewalkWidth);
+		const blend = 1 - Math.exp(-CityCamera.FOCUS_RATE * dt);
+		this.focusX += (target - this.focusX) * blend;
+	}
+
+	/** On foot, W is world -Z and the camera stays south of the avenue. In the car, both follow the heading. */
 	private syncCamera(): void {
-		const travel = this.sim.driving ? travelFromHeading(this.sim.car.heading) : FOOT_AHEAD;
-		const back = this.sim.driving ? CityCamera.CAR_BACK : CityCamera.FOOT_BACK;
-		const up = this.sim.driving ? CityCamera.CAR_UP : CityCamera.FOOT_UP;
-		const placed = cameraBehind(this.sim.position, travel, back, up);
+		const driving = this.sim.driving;
+		const travel = driving ? travelFromHeading(this.sim.car.heading) : FOOT_AHEAD;
+		const back = driving ? CityCamera.CAR_BACK : CityCamera.FOOT_BACK;
+		const up = driving ? CityCamera.CAR_UP : CityCamera.FOOT_UP;
+		const focus = { x: this.focusX, y: this.sim.position.y };
+		const placed = cameraBehind(focus, travel, back, up);
 		this.camera.position.set(placed.x, placed.y, placed.z);
-		this.camera.lookAt(this.sim.position.x, CityCamera.LOOK_UP, this.sim.position.y);
+		const gaze = lookAhead(focus, travel, CityCamera.LOOK_AHEAD, CityCamera.LOOK_UP);
+		this.camera.lookAt(gaze.x, gaze.y, gaze.z);
 	}
 
 	private syncTraces(): void {
@@ -263,14 +294,21 @@ export class CityGame {
 
 	private stepRain(dt: number): void {
 		const focus = this.sim.position;
-		const positions = this.rainPositions;
 		for (let i = 0; i < CityRain.COUNT; i++) {
-			const offset = i * 3;
-			positions[offset + 1] -= CityRain.FALL * dt;
-			if (positions[offset + 1] > 0) continue;
-			positions[offset] = focus.x + (Math.random() - 0.5) * CityRain.SPREAD;
-			positions[offset + 1] = Math.random() * CityRain.HEIGHT;
-			positions[offset + 2] = focus.y + (Math.random() - 0.5) * CityRain.SPREAD;
+			const offset = i * 6;
+			const top = this.rainPositions[offset + 1] - CityRain.FALL * dt;
+			if (top > CityRain.LENGTH) {
+				this.rainPositions[offset + 1] = top;
+				this.rainPositions[offset + 3] = this.rainPositions[offset] + CityRain.DRIFT;
+				this.rainPositions[offset + 4] = top - CityRain.LENGTH;
+				continue;
+			}
+			this.seedDrop(
+				i,
+				focus.x + (Math.random() - 0.5) * CityRain.SPREAD,
+				focus.y + (Math.random() - 0.5) * CityRain.SPREAD,
+				CityRain.HEIGHT
+			);
 		}
 		const attribute = this.rain.geometry.getAttribute('position');
 		attribute.needsUpdate = true;
@@ -400,38 +438,34 @@ export class CityGame {
 		);
 		ground.rotation.x = -Math.PI / 2;
 		ground.position.set(CITY.width / 2, CityLayer.GROUND, CITY.height / 2);
-		this.scene.add(ground);
+		this.scene.add(ground, this.skyDome(), this.moonDisc());
 		const roads = roadStrips();
 		for (const strip of roads.sidewalks) this.scene.add(this.strip(strip, S.sidewalk, CityLayer.WALK));
 		for (const strip of roads.streets) this.scene.add(this.strip(strip, S.street, CityLayer.ROAD));
-		const wall = this.paintFacade(false);
-		const windows = this.paintFacade(true);
-		for (const box of buildingBoxes()) {
-			const diffuse = wall.clone();
-			const glow = windows.clone();
-			diffuse.colorSpace = SRGBColorSpace;
-			glow.colorSpace = SRGBColorSpace;
-			diffuse.needsUpdate = true;
-			glow.needsUpdate = true;
-			diffuse.repeat.set(box.w / CityFacade.WORLD, box.h / CityFacade.WORLD);
-			glow.repeat.set(box.w / CityFacade.WORLD, box.h / CityFacade.WORLD);
-			const mesh = new Mesh(
+		this.addDashes();
+		for (const [index, box] of buildingBoxes().entries()) {
+			const wall = new Mesh(
 				new BoxGeometry(box.w, box.h, box.d),
 				new MeshLambertMaterial({
-					map: diffuse,
 					color: box.color,
-					emissive: CityColors.LAMP,
-					emissiveMap: glow,
-					emissiveIntensity: CityLight.WINDOW,
+					emissive: box.color,
+					emissiveIntensity: CityLight.WALL,
 				})
 			);
-			mesh.position.set(box.x, box.h / 2, box.z);
-			this.scene.add(mesh);
+			wall.position.set(box.x, box.h / 2, box.z);
+			this.scene.add(wall, this.roof(box));
+			this.addLedges(box);
+			this.addNeon(box, index % 2 === 0 ? S.cyan : S.pink);
 		}
+		this.addWindows();
 		const poleGeo = new CylinderGeometry(CityLamp.POLE, CityLamp.POLE, CityLamp.POLE_HEIGHT);
 		const bulbGeo = new BoxGeometry(CityLamp.BULB, CityLamp.BULB, CityLamp.BULB);
 		const poleMat = new MeshLambertMaterial({ color: S.ink });
-		const bulbMat = new MeshLambertMaterial({ color: CityColors.LAMP, emissive: CityColors.LAMP });
+		const bulbMat = new MeshLambertMaterial({
+			color: CityColors.LAMP,
+			emissive: CityColors.LAMP,
+			emissiveIntensity: CityLight.NEON,
+		});
 		for (const post of lampPosts()) {
 			const pole = new Mesh(poleGeo, poleMat);
 			pole.position.set(post.x, CityLamp.POLE_HEIGHT / 2, post.z);
@@ -443,10 +477,147 @@ export class CityGame {
 		}
 	}
 
+	private roof(box: DistrictBox): Mesh {
+		const mesh = new Mesh(
+			new BoxGeometry(box.w - CityRoof.INSET, CityRoof.THICK, box.d - CityRoof.INSET),
+			new MeshLambertMaterial({ color: S.roofEdge })
+		);
+		mesh.position.set(box.x, box.h + CityRoof.THICK / 2, box.z);
+		return mesh;
+	}
+
+	private addLedges(box: DistrictBox): void {
+		const mat = new MeshLambertMaterial({ color: S.shadow });
+		const wide = box.w + CityLedge.PROUD;
+		const deep = box.d + CityLedge.PROUD;
+		for (let y = CityWindow.FLOOR; y < box.h; y += CityWindow.FLOOR) {
+			const faceZ = new BoxGeometry(wide, CityLedge.THICK, CityLedge.PROUD);
+			const faceX = new BoxGeometry(CityLedge.PROUD, CityLedge.THICK, deep);
+			const proudZ = box.d / 2;
+			const proudX = box.w / 2;
+			const north = new Mesh(faceZ, mat);
+			north.position.set(box.x, y, box.z + proudZ);
+			const south = new Mesh(faceZ, mat);
+			south.position.set(box.x, y, box.z - proudZ);
+			const east = new Mesh(faceX, mat);
+			east.position.set(box.x + proudX, y, box.z);
+			const west = new Mesh(faceX, mat);
+			west.position.set(box.x - proudX, y, box.z);
+			this.scene.add(north, south, east, west);
+		}
+	}
+
+	private skyDome(): Mesh {
+		const canvas = document.createElement('canvas');
+		canvas.width = 2;
+		canvas.height = CityPicture.HEIGHT;
+		const context = canvas.getContext('2d');
+		if (!context) throw new Error(CityCopy.WEBGL);
+		const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
+		gradient.addColorStop(0, CitySky.TOP);
+		gradient.addColorStop(CitySky.MID_STOP, CitySky.MID);
+		gradient.addColorStop(CitySky.HORIZON_STOP, CitySky.HORIZON);
+		gradient.addColorStop(1, CitySky.TOP);
+		context.fillStyle = gradient;
+		context.fillRect(0, 0, canvas.width, canvas.height);
+		const texture = new CanvasTexture(canvas);
+		texture.colorSpace = SRGBColorSpace;
+		texture.magFilter = LinearFilter;
+		texture.minFilter = LinearFilter;
+		const dome = new Mesh(
+			new SphereGeometry(CitySky.RADIUS, CityMarker.TUBULAR, CityMarker.RADIAL),
+			new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false })
+		);
+		dome.position.set(CITY.width / 2, 0, CITY.height / 2);
+		return dome;
+	}
+
+	private moonDisc(): Mesh {
+		const moon = new Mesh(
+			new SphereGeometry(CityMoon.R, CityMarker.RADIAL, CityMarker.RADIAL),
+			new MeshBasicMaterial({ color: CityColors.MOON, fog: false })
+		);
+		moon.position.set(CityMoon.X, CityMoon.Y, CityMoon.Z);
+		return moon;
+	}
+
+	private addNeon(box: DistrictBox, color: number): void {
+		const wide = Math.max(box.w - CityNeon.INSET * 2, CityNeon.HEIGHT);
+		const deep = Math.max(box.d - CityNeon.INSET * 2, CityNeon.HEIGHT);
+		const mat = new MeshLambertMaterial({ color, emissive: color, emissiveIntensity: CityLight.NEON });
+		const faceZ = new BoxGeometry(wide, CityNeon.HEIGHT, CityNeon.DEPTH);
+		const faceX = new BoxGeometry(CityNeon.DEPTH, CityNeon.HEIGHT, deep);
+		const y = CityNeon.LIFT;
+		const proudZ = box.d / 2 + CityNeon.DEPTH / 2;
+		const proudX = box.w / 2 + CityNeon.DEPTH / 2;
+		const north = new Mesh(faceZ, mat);
+		north.position.set(box.x, y, box.z + proudZ);
+		const south = new Mesh(faceZ, mat);
+		south.position.set(box.x, y, box.z - proudZ);
+		const east = new Mesh(faceX, mat);
+		east.position.set(box.x + proudX, y, box.z);
+		const west = new Mesh(faceX, mat);
+		west.position.set(box.x - proudX, y, box.z);
+		this.scene.add(north, south, east, west);
+	}
+
+	private addWindows(): void {
+		const lit: FacadeWindow[] = [];
+		const dark: FacadeWindow[] = [];
+		for (const pane of facadeWindows()) {
+			if (pane.lit) lit.push(pane);
+			else dark.push(pane);
+		}
+		const litMesh = this.windowMesh(lit, CityColors.LAMP, CityLight.WINDOW);
+		const darkMesh = this.windowMesh(dark, CityColors.GLASS, 0);
+		if (litMesh) this.scene.add(litMesh);
+		if (darkMesh) this.scene.add(darkMesh);
+	}
+
+	private windowMesh(panes: FacadeWindow[], color: number, glow: number): InstancedMesh | null {
+		if (panes.length === 0) return null;
+		const mesh = new InstancedMesh(
+			new BoxGeometry(CityWindow.W, CityWindow.H, CityWindow.D),
+			new MeshLambertMaterial({ color, emissive: color, emissiveIntensity: glow }),
+			panes.length
+		);
+		const dummy = new Object3D();
+		for (let index = 0; index < panes.length; index++) {
+			const pane = panes[index];
+			dummy.position.set(pane.x, pane.y, pane.z);
+			dummy.rotation.set(0, pane.yaw, 0);
+			dummy.updateMatrix();
+			mesh.setMatrixAt(index, dummy.matrix);
+		}
+		mesh.instanceMatrix.needsUpdate = true;
+		return mesh;
+	}
+
+	private addDashes(): void {
+		const dashes = laneDashes();
+		if (dashes.length === 0) return;
+		const mesh = new InstancedMesh(
+			new BoxGeometry(1, CityDash.THICK, 1),
+			new MeshLambertMaterial({ color: S.marking }),
+			dashes.length
+		);
+		const dummy = new Object3D();
+		for (let index = 0; index < dashes.length; index++) {
+			const dash = dashes[index];
+			dummy.position.set(dash.x, CityDash.LIFT, dash.z);
+			dummy.rotation.set(0, 0, 0);
+			dummy.scale.set(dash.w, 1, dash.d);
+			dummy.updateMatrix();
+			mesh.setMatrixAt(index, dummy.matrix);
+		}
+		mesh.instanceMatrix.needsUpdate = true;
+		this.scene.add(mesh);
+	}
+
 	private strip(strip: { x: number; z: number; w: number; d: number }, color: number, lift: number): Mesh {
 		const mesh = new Mesh(
 			new PlaneGeometry(strip.w, strip.d),
-			new MeshLambertMaterial({ color, side: DoubleSide })
+			new MeshLambertMaterial({ color, emissive: color, emissiveIntensity: CityLight.GROUND, side: DoubleSide })
 		);
 		mesh.rotation.x = -Math.PI / 2;
 		mesh.position.set(strip.x, lift, strip.z);
@@ -454,21 +625,25 @@ export class CityGame {
 	}
 
 	private buildActors(): void {
+		const legY = CityActor.LEG_H / 2;
+		const torsoY = CityActor.LEG_H + CityActor.TORSO_H / 2;
+		const headY = CityActor.LEG_H + CityActor.TORSO_H + CityActor.HEAD / 2;
+		const noseZ = -(CityActor.HEAD / 2 + CityActor.NOSE / 2);
 		this.walker.add(
-			this.box(CityActor.BODY_W, CityActor.BODY_H, CityActor.BODY_D, 0, 0, 0, S.cyan),
-			this.box(CityActor.HEAD, CityActor.HEAD, CityActor.HEAD, 0, CityActor.HEAD_Y, 0, CityColors.HEAD),
-			this.box(
-				CityActor.NOSE_W,
-				CityActor.NOSE_H,
-				CityActor.NOSE_D,
-				0,
-				CityActor.HEAD_Y,
-				CityActor.NOSE_Z,
-				S.gold
-			)
+			this.box(CityActor.LEG_W, CityActor.LEG_H, CityActor.LEG_D, -CityActor.LEG_GAP, legY, 0, S.ink),
+			this.box(CityActor.LEG_W, CityActor.LEG_H, CityActor.LEG_D, CityActor.LEG_GAP, legY, 0, S.ink),
+			this.box(CityActor.TORSO_W, CityActor.TORSO_H, CityActor.TORSO_D, 0, torsoY, 0, S.cyan),
+			this.box(CityActor.HEAD, CityActor.HEAD, CityActor.HEAD, 0, headY, 0, CityColors.HEAD),
+			this.box(CityActor.NOSE, CityActor.NOSE, CityActor.NOSE, 0, headY, noseZ, S.gold),
+			this.shadow(CityActor.SHADOW)
 		);
+		const track = CityActor.CAR_W / 2 - CityActor.WHEEL_W;
+		const axle = CityActor.CAR_L / 2 - CityActor.WHEEL_IN;
+		const lampX = CityActor.CAR_W / 2 - CityActor.LAMP_W;
+		const frontZ = -(CityActor.CAR_L / 2 + CityActor.LAMP_D / 2);
+		const tailZ = CityActor.CAR_L / 2 + CityActor.LAMP_D / 2;
 		this.car.add(
-			this.box(CityActor.CAR_W, CityActor.CAR_H, CityActor.CAR_L, 0, 0, 0, CityColors.CAR),
+			this.box(CityActor.CAR_W, CityActor.CAR_H, CityActor.CAR_L, 0, CityActor.CAR_BODY_Y, 0, CityColors.CAR),
 			this.box(
 				CityActor.CABIN_W,
 				CityActor.CABIN_H,
@@ -477,10 +652,79 @@ export class CityGame {
 				CityActor.CABIN_Y,
 				CityActor.CABIN_Z,
 				S.ink
+			),
+			this.wheel(-track, -axle),
+			this.wheel(track, -axle),
+			this.wheel(-track, axle),
+			this.wheel(track, axle),
+			this.glow(
+				CityActor.LAMP_W,
+				CityActor.LAMP_H,
+				CityActor.LAMP_D,
+				-lampX,
+				CityActor.CAR_BODY_Y,
+				frontZ,
+				CityColors.LAMP
+			),
+			this.glow(
+				CityActor.LAMP_W,
+				CityActor.LAMP_H,
+				CityActor.LAMP_D,
+				lampX,
+				CityActor.CAR_BODY_Y,
+				frontZ,
+				CityColors.LAMP
+			),
+			this.glow(
+				CityActor.LAMP_W,
+				CityActor.LAMP_H,
+				CityActor.LAMP_D,
+				-lampX,
+				CityActor.CAR_BODY_Y,
+				tailZ,
+				S.danger
+			),
+			this.glow(
+				CityActor.LAMP_W,
+				CityActor.LAMP_H,
+				CityActor.LAMP_D,
+				lampX,
+				CityActor.CAR_BODY_Y,
+				tailZ,
+				S.danger
 			)
 		);
 		this.enemy.add(this.box(CityActor.ENEMY_W, CityActor.ENEMY_H, CityActor.ENEMY_D, 0, 0, 0, S.danger));
 		this.scene.add(this.walker, this.car, this.enemy);
+	}
+
+	private shadow(radius: number): Mesh {
+		const mesh = new Mesh(
+			new CircleGeometry(radius, CityMarker.RADIAL),
+			new MeshBasicMaterial({ color: S.shadow, transparent: true, opacity: 0.5 })
+		);
+		mesh.rotation.x = -Math.PI / 2;
+		mesh.position.y = CityLayer.WALK;
+		return mesh;
+	}
+
+	/** Axle is local X. The car front stays on local -Z. */
+	private wheel(x: number, z: number): Mesh {
+		const mesh = new Mesh(
+			new CylinderGeometry(CityActor.WHEEL_R, CityActor.WHEEL_R, CityActor.WHEEL_W, CityActor.WHEEL_SIDES),
+			new MeshLambertMaterial({ color: S.ink })
+		);
+		mesh.rotation.z = Math.PI / 2;
+		mesh.position.set(x, CityActor.WHEEL_R, z);
+		return mesh;
+	}
+
+	private glow(w: number, h: number, d: number, x: number, y: number, z: number, color: number): Mesh {
+		const mesh = this.box(w, h, d, x, y, z, color);
+		const material = mesh.material as MeshLambertMaterial;
+		material.emissive.set(color);
+		material.emissiveIntensity = CityLight.NEON;
+		return mesh;
 	}
 
 	private box(w: number, h: number, d: number, x: number, y: number, z: number, color: number): Mesh {
@@ -498,22 +742,22 @@ export class CityGame {
 		return mesh;
 	}
 
-	private buildRain(): Points {
+	private buildRain(): LineSegments {
 		const spawn = this.sim.position;
 		for (let i = 0; i < CityRain.COUNT; i++) {
-			const offset = i * 3;
-			this.rainPositions[offset] = spawn.x + (Math.random() - 0.5) * CityRain.SPREAD;
-			this.rainPositions[offset + 1] = Math.random() * CityRain.HEIGHT;
-			this.rainPositions[offset + 2] = spawn.y + (Math.random() - 0.5) * CityRain.SPREAD;
+			this.seedDrop(
+				i,
+				spawn.x + (Math.random() - 0.5) * CityRain.SPREAD,
+				spawn.y + (Math.random() - 0.5) * CityRain.SPREAD,
+				Math.random() * CityRain.HEIGHT
+			);
 		}
 		const geometry = new BufferGeometry();
 		geometry.setAttribute('position', new Float32BufferAttribute(this.rainPositions, 3));
-		return new Points(
+		return new LineSegments(
 			geometry,
-			new PointsMaterial({
+			new LineBasicMaterial({
 				color: CityColors.RAIN,
-				size: CityRain.SIZE,
-				sizeAttenuation: false,
 				transparent: true,
 				opacity: CityRain.OPACITY,
 				depthWrite: false,
@@ -521,31 +765,13 @@ export class CityGame {
 		);
 	}
 
-	private paintFacade(windowsOnly: boolean): CanvasTexture {
-		const canvas = document.createElement('canvas');
-		canvas.width = CityFacade.SIZE;
-		canvas.height = CityFacade.SIZE;
-		const context = canvas.getContext('2d');
-		if (!context) throw new Error(CityCopy.WEBGL);
-		context.fillStyle = windowsOnly ? CityColors.MORTAR : CityColors.WALL;
-		context.fillRect(0, 0, CityFacade.SIZE, CityFacade.SIZE);
-		for (let y = 0; y < CityFacade.SIZE; y += CityFacade.CELL) {
-			for (let x = 0; x < CityFacade.SIZE; x += CityFacade.CELL) {
-				const column = x / CityFacade.CELL;
-				const row = y / CityFacade.CELL;
-				const lit = (column + row) % CityFacade.LIT_EVERY === 0;
-				if (windowsOnly && !lit) continue;
-				context.fillStyle = lit ? CityColors.WINDOW : CityColors.MORTAR;
-				const pad = CityFacade.PAD;
-				context.fillRect(x + pad, y + pad, CityFacade.CELL - pad * 2, CityFacade.CELL - pad * 2);
-			}
-		}
-		const texture = new CanvasTexture(canvas);
-		texture.colorSpace = SRGBColorSpace;
-		texture.wrapS = RepeatWrapping;
-		texture.wrapT = RepeatWrapping;
-		texture.magFilter = NearestFilter;
-		texture.minFilter = NearestFilter;
-		return texture;
+	private seedDrop(index: number, x: number, z: number, top: number): void {
+		const offset = index * 6;
+		this.rainPositions[offset] = x;
+		this.rainPositions[offset + 1] = top;
+		this.rainPositions[offset + 2] = z;
+		this.rainPositions[offset + 3] = x + CityRain.DRIFT;
+		this.rainPositions[offset + 4] = top - CityRain.LENGTH;
+		this.rainPositions[offset + 5] = z;
 	}
 }
